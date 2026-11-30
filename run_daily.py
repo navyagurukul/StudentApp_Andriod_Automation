@@ -40,29 +40,11 @@ PY = sys.executable
 REPORTS = ROOT / "reports"
 JUNIT = REPORTS / "junit.xml"
 
-AREAS = ["Connectivity", "Login", "Home", "Stories", "Word Fun", "Quiz", "Videos"]
+from utils.junit_summary import AREAS, parse_junit, area_line as _area_line  # noqa: E402
 
 
-def classify(classname: str, name: str) -> str:
-    c = (classname or "").replace(".", "/").lower()
-    n = (name or "").lower()
-    if "test_connectivity" in c:
-        return "Connectivity"
-    if "test_login" in c:
-        return "Login"
-    if "test_home" in c:
-        return "Home"
-    if "test_content" in c:
-        # check video before quiz — every test name contains "test_"
-        if "video" in n:
-            return "Videos"
-        if "stories" in n:
-            return "Stories"
-        if "wordfun" in n or "word_fun" in n:
-            return "Word Fun"
-        if "quiz" in n:
-            return "Quiz"
-    return "Connectivity"
+def area_line(area, records):
+    return _area_line(area, records, icons=True)
 
 
 def run_pytest(args):
@@ -71,46 +53,6 @@ def run_pytest(args):
         JUNIT.unlink()
     cmd = [PY, "-m", "pytest", *args, f"--junitxml={JUNIT}", "-p", "no:cacheprovider"]
     subprocess.run(cmd, cwd=str(ROOT))
-
-
-def parse_junit(path):
-    if not path.exists():
-        return []
-    root = ET.parse(path).getroot()
-    suites = root.findall("testsuite") or [root]
-    out = []
-    for s in suites:
-        for tc in s.findall("testcase"):
-            failed = tc.find("failure") is not None or tc.find("error") is not None
-            skipped = tc.find("skipped") is not None
-            out.append({
-                "area": classify(tc.get("classname"), tc.get("name")),
-                "name": tc.get("name"),
-                "failed": failed,
-                "skipped": skipped,
-                "ok": not failed and not skipped,
-                "time": float(tc.get("time", 0) or 0),
-            })
-    return out
-
-
-def area_line(area, records):
-    recs = [r for r in records if r["area"] == area]
-    if not recs:
-        return f"• {area:<13} ⤼ not run"
-    total = len(recs)
-    passed = sum(1 for r in recs if r["ok"])
-    failed = [r["name"] for r in recs if r["failed"]]
-    skipped = sum(1 for r in recs if r["skipped"])
-    if failed:
-        line = f"• {area:<13} ❌ {passed}/{total}  — " + ", ".join(failed[:3])
-        if len(failed) > 3:
-            line += f" +{len(failed) - 3} more"
-    elif passed == 0 and skipped:
-        line = f"• {area:<13} ⤼ skipped ({skipped})"
-    else:
-        line = f"• {area:<13} ✅ {passed}/{total}"
-    return line
 
 
 def app_version_label():
@@ -142,10 +84,12 @@ def blocked_reason() -> str:
     the device, or the relay not reachable - and they need different fixes, so
     name the real one instead of always blaming the broker.
     """
-    pkg = os.getenv("APP_PACKAGE", "com.OritSciencesPrivateLimited.EnglishGurukul.student")
+    from config import settings
+    from utils.adb_tools import adb_path
+    pkg = settings.APP_PACKAGE
     try:
         out = subprocess.run(
-            ["adb", "shell", "pm", "list", "packages", pkg],
+            [adb_path(), "shell", "pm", "list", "packages", pkg],
             capture_output=True, text=True, timeout=30,
         ).stdout
     except Exception:

@@ -54,6 +54,7 @@ class Hub:
         self.app_cmd: dict[str, object] = {}
         self.app_note: dict[str, object] = {}
         self.driver: dict[str, object] = {}
+        self.pending: dict[str, list] = {}  # driver messages held until the app connects
 
     async def register_and_maybe_pair(self, app_name: str):
         """If both an app command channel and a driver are present, tell the
@@ -76,14 +77,21 @@ def _app_name(query: str) -> str:
     return vals[0]
 
 
-async def _pump(src, dst_getter, label):
-    """Forward every message from src to whatever dst_getter() currently returns."""
+async def _pump(src, dst_getter, label, pending: list | None = None):
+    """Forward every message from src to whatever dst_getter() currently returns.
+    With `pending`, messages that arrive before the peer connects are held and
+    flushed when it does (the driver's first getServerVersion often beats a
+    freshly launched app; dropping it left the driver waiting forever)."""
     n = 0
     async for message in src:
         n += 1
         dst = dst_getter()
         if dst is None:
-            print(f"[relay] {label} msg#{n} DROPPED (no peer): {str(message)[:80]}")
+            if pending is not None:
+                pending.append(message)
+                print(f"[relay] {label} msg#{n} HELD until the app connects: {str(message)[:80]}")
+            else:
+                print(f"[relay] {label} msg#{n} DROPPED (no peer): {str(message)[:80]}")
             continue
         if n <= 3:
             print(f"[relay] {label} msg#{n}: {str(message)[:100]}")
@@ -105,6 +113,11 @@ async def handler(websocket):
         if path == "/altws/app":
             HUB.app_cmd[app_name] = websocket
             await HUB.register_and_maybe_pair(app_name)
+            held = HUB.pending.pop(app_name, [])
+            for message in held:
+                await websocket.send(message)
+            if held:
+                print(f"[relay] flushed {len(held)} held driver message(s) to the app")
             await _pump(websocket, lambda: HUB.driver.get(app_name), "app->driver")
 
         elif path == "/altws/live-update/app":
@@ -113,8 +126,10 @@ async def handler(websocket):
 
         elif path == "/altws":
             HUB.driver[app_name] = websocket
+            HUB.pending[app_name] = []  # a new driver starts with an empty queue
             await HUB.register_and_maybe_pair(app_name)
-            await _pump(websocket, lambda: HUB.app_cmd.get(app_name), "driver->app")
+            await _pump(websocket, lambda: HUB.app_cmd.get(app_name), "driver->app",
+                        pending=HUB.pending[app_name])
 
         elif path == "/altws/live-update":
             # driver-side notification channel (if the client opens one); accept + idle.

@@ -15,6 +15,24 @@ from utils.alt_connect import open_driver, close_driver
 settings.SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def pytest_collection_modifyitems(session, config, items):
+    """Session setup logs in first, so the login-SCREEN tests run last: they clear the
+    app again (tests/test_login.py) to see a fresh login screen."""
+    items.sort(key=lambda item: 1 if "test_login" in item.nodeid else 0)
+
+
+def pytest_sessionstart(session):
+    from utils import popup_tracker
+    popup_tracker.reset()
+
+
+def pytest_terminal_summary(terminalreporter):
+    """Print how often each popup (Welcome Back / assessment) appeared and where."""
+    from utils import popup_tracker
+    terminalreporter.write_sep("-", "popups")
+    terminalreporter.write_line(popup_tracker.write_summary())
+
+
 @pytest.fixture(scope="session")
 def alt():
     try:
@@ -22,6 +40,15 @@ def alt():
     except ConnectionError as exc:
         pytest.skip(f"AltServer unavailable — {exc}")
         return
+    from utils import alt_connect, popup_tracker
+    for question in alt_connect.launch_permissions:
+        popup_tracker.record_permission(None, "App launch", question)
+    # Run order (user rule): permissions allowed -> log in with the mobile number
+    # -> popup rules -> tests. login_to_home applies the popup rules on the way.
+    if settings.CLEAR_APP_DATA:
+        from screens.login_flow import login_to_home
+        login_to_home(driver)
+        print(f"\n[setup] logged in with {settings.LOGIN_MOBILE} as {settings.STUDENT_PROFILE!r}; Home reached")
     try:
         yield driver
     finally:

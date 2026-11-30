@@ -21,8 +21,10 @@ import time
 from alttester import AltDriver
 
 from config import settings
+from utils.adb_tools import adb_path  # noqa: F401 - re-exported for older callers
 
 _relay_proc = None
+launch_permissions: list[str] = []  # permission prompts allowed while launching (for the popup report)
 
 
 def _port_open(host: str, port: int, timeout: float = 1.0) -> bool:
@@ -97,12 +99,78 @@ def _stop_relay() -> None:
         _relay_proc = None
 
 
-def _adb(*args) -> subprocess.CompletedProcess:
-    adb = shutil.which("adb") or "adb"
-    base = [adb]
+def _adb(*args, timeout: int = 30) -> subprocess.CompletedProcess:
+    base = [adb_path()]
     if settings.UDID:
         base += ["-s", settings.UDID]
-    return subprocess.run(base + list(args), capture_output=True, text=True, timeout=30)
+    return subprocess.run(base + list(args), capture_output=True, text=True, timeout=timeout,
+                          encoding="utf-8", errors="replace")
+
+
+def clear_app_data() -> None:
+    """Fresh start: wipes login, profile and cached content (like a new install)."""
+    result = _adb("shell", "pm", "clear", settings.APP_PACKAGE)
+    print(f"[alt_connect] pm clear {settings.APP_PACKAGE}: {result.stdout.strip() or result.stderr.strip()}")
+
+
+def allow_permission_prompts(max_prompts: int = 6, wait_s: float = 2.0) -> list[str]:
+    """Accept Android's native permission dialogs (AltTester can't see them) and
+    return what was asked, e.g. ['Allow English Gurukul to record audio?']."""
+    import re
+    allowed: list[str] = []
+    button_ids = (
+        "permission_allow_foreground_only_button",  # "While using the app"
+        "permission_allow_button",                   # "Allow"
+    )
+    for _ in range(max_prompts):
+        time.sleep(wait_s)
+        _adb("shell", "uiautomator", "dump", "/sdcard/qa_ui.xml")
+        xml = _adb("shell", "cat", "/sdcard/qa_ui.xml").stdout
+        if "com.android.permissioncontroller" not in xml:
+            break
+        message = re.search(r'resource-id="com.android.permissioncontroller:id/permission_message"[^>]*', xml)
+        question = ""
+        found = re.search(r'text="([^"]+)"[^>]*resource-id="com.android.permissioncontroller:id/permission_message"', xml)
+        if found:
+            question = found.group(1)
+        tapped = False
+        for button_id in button_ids:
+            node = re.search(
+                rf'resource-id="com.android.permissioncontroller:id/{button_id}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+                xml,
+            )
+            if node:
+                x1, y1, x2, y2 = (int(v) for v in node.groups())
+                _adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+                tapped = True
+                break
+        allowed.append(question or "(permission prompt)")
+        print(f"[permissions] allowed: {question or '(unknown prompt)'}")
+        if not tapped and message is None:
+            break
+    return allowed
+
+
+def wait_for_driver(app_name: str | None = None, wait_s: int | None = None) -> AltDriver:
+    """Retry connecting until the freshly launched app has reached the relay."""
+    deadline = time.time() + (wait_s or settings.APP_CONNECT_WAIT)
+    last_exc: Exception | None = None
+    while time.time() < deadline:
+        # Android permission dialogs pause the Unity app, so it can't reach the relay
+        # until they are answered — they can appear several seconds after launch.
+        launch_permissions.extend(allow_permission_prompts(max_prompts=3, wait_s=0.5))
+        try:
+            return AltDriver(
+                host=settings.ALT_HOST,
+                port=settings.ALT_PORT,
+                app_name=app_name or settings.ALT_APP_NAME,
+                timeout=20,
+                enable_logging=False,
+            )
+        except Exception as exc:  # app not connected yet -> relay drops the handshake
+            last_exc = exc
+            time.sleep(3)
+    raise ConnectionError(f"app did not connect within {wait_s or settings.APP_CONNECT_WAIT}s: {last_exc}")
 
 
 def setup_reverse() -> None:
@@ -126,16 +194,12 @@ def open_driver(app_name: str | None = None) -> AltDriver:
     ensure_relay()
     if settings.REVERSE_FORWARD:
         setup_reverse()
-    if settings.LAUNCH_APP:
+    if settings.CLEAR_APP_DATA:
+        clear_app_data()
+    if settings.LAUNCH_APP or settings.CLEAR_APP_DATA:
         launch_app()
     try:
-        return AltDriver(
-            host=settings.ALT_HOST,
-            port=settings.ALT_PORT,
-            app_name=app_name or settings.ALT_APP_NAME,
-            timeout=settings.CONNECT_TIMEOUT,
-            enable_logging=False,
-        )
+        return wait_for_driver(app_name)
     except Exception as exc:
         raise ConnectionError(
             f"Could not connect to AltServer at {settings.ALT_HOST}:{settings.ALT_PORT} "

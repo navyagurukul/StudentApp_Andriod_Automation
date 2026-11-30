@@ -7,6 +7,21 @@ import pytest
 
 from data.test_data import TEST_MOBILE
 from screens.login_screen import LoginScreen, S
+from utils import alt_connect, popup_tracker
+
+
+@pytest.fixture(scope="module")
+def alt(alt):
+    """These tests need the login screen, but the session is already logged in:
+    clear the app once more, allow permissions, and reconnect to the fresh app."""
+    alt_connect.clear_app_data()
+    alt_connect.launch_app()
+    alt_connect.launch_permissions.clear()
+    driver = alt_connect.wait_for_driver()
+    for question in alt_connect.launch_permissions:
+        popup_tracker.record_permission(None, "Login tests (fresh start)", question)
+    yield driver
+    alt_connect.close_driver(driver)
 
 
 @pytest.mark.smoke

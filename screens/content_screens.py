@@ -33,13 +33,52 @@ class QuizScreen(BaseScreen):
 class FunLearnScreen(BaseScreen):
     """Fun Learn holds the video lessons (units of lessons)."""
 
-    def is_loaded(self, timeout: int = 15) -> bool:
-        return self.has_text("Off to school", timeout=timeout) or self.has_text("Unit", timeout=3)
+    # Map items that are not video lessons (stories, trophies, practice games).
+    NON_VIDEO_PREFIXES = ("HW Story", "Trophy", "Play", "Story Telling", "Help", "Unit ")
 
-    def open_lesson(self, name: str = "Off to school"):
+    def is_loaded(self, timeout: int = 15) -> bool:
+        return self.has_text("Unit", timeout=timeout)
+
+    def lesson_names(self) -> list[str]:
+        """Lesson labels on this profile's Fun Learn map, in map order (no hardcoded names)."""
+        names: list[str] = []
+        for obj in self.alt.find_objects(By.PATH, "//*[@component=TextMeshProUGUI]"):
+            if not obj.enabled or obj.name == "Title":
+                continue
+            try:
+                text = " ".join((obj.get_text() or "").split())
+            except Exception:
+                continue
+            if len(text) < 3 or text.isdigit() or text.startswith(self.NON_VIDEO_PREFIXES):
+                continue
+            if text not in names:
+                names.append(text)
+        return names
+
+    def open_lesson(self, name: str):
         self.tap_text(name)
         time.sleep(7)  # video buffers/starts
         return VideoPlayer(self.alt)
+
+    def open_first_video(self, max_tries: int = 4):
+        """Open the first lesson on the map that plays a video. FUN_LEARN_LESSON
+        (env) picks a specific lesson instead. Returns (player, lesson_name)."""
+        import os
+        wanted = os.getenv("FUN_LEARN_LESSON", "").strip()
+        candidates = [wanted] if wanted else self.lesson_names()
+        tried = []
+        for name in candidates[:max_tries]:
+            tried.append(name)
+            player = self.open_lesson(name)
+            if player.is_playing(timeout=12):
+                print(f"[fun learn] playing lesson: {name}")
+                return player, name
+            try:  # not a video (or locked popup) -> back to the map and try the next one
+                self.alt.find_object(By.NAME, "BackBtn").tap()
+                time.sleep(3)
+            except Exception:
+                pass
+        raise AssertionError(f"no Fun Learn lesson opened a video; tried {tried} of {candidates}")
 
 
 class VideoPlayer(BaseScreen):

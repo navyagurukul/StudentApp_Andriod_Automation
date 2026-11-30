@@ -16,6 +16,7 @@ import shutil
 import subprocess
 
 from config import settings
+from utils.adb_tools import adb_path
 
 
 def _run(cmd) -> str:
@@ -45,10 +46,7 @@ def _from_env():
 
 
 def _from_device():
-    adb = shutil.which("adb")
-    if not adb:
-        return None
-    cmd = [adb]
+    cmd = [adb_path()]
     if settings.UDID:
         cmd += ["-s", settings.UDID]
     out = _run(cmd + ["shell", "dumpsys", "package", settings.APP_PACKAGE])

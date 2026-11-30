@@ -33,7 +33,8 @@ ALT_APP_NAME = os.getenv("ALT_APP_NAME", "__default__")
 CONNECT_TIMEOUT = int(os.getenv("ALT_CONNECT_TIMEOUT", "30"))
 
 # --- device / app under test --------------------------------------------------
-APP_PACKAGE = os.getenv("APP_PACKAGE", "com.OritSciencesPrivateLimited.EnglishGurukul.student")
+# AltTester QA builds (e.g. 4.0.2.4) use the store package id; older instrumented builds used "...student".
+APP_PACKAGE = os.getenv("APP_PACKAGE", "com.OritSciencesPrivateLimited.EnglishGurukul.studentapp")
 # Unity apps launch through Branch's activity in this build.
 APP_ACTIVITY = os.getenv("APP_ACTIVITY", "io.branch.unity.BranchUnityActivity")
 UDID = os.getenv("UDID", "").strip()  # pin a device when several are attached (adb devices)
@@ -42,5 +43,14 @@ UDID = os.getenv("UDID", "").strip()  # pin a device when several are attached (
 REVERSE_FORWARD = _bool("REVERSE_FORWARD", True)
 LAUNCH_APP = _bool("LAUNCH_APP", True)
 
-REPORTS_DIR = ROOT / "reports"
+# Fresh start (user rule 2026-11-26): clear app data before every run, then log in
+# with the mobile number below. Set CLEAR_APP_DATA=false to keep the logged-in state.
+CLEAR_APP_DATA = _bool("CLEAR_APP_DATA", True)
+# How long to wait for a (re)launched app to reach the relay (it needs ~10-60 s).
+APP_CONNECT_WAIT = int(os.getenv("APP_CONNECT_WAIT", "150"))
+LOGIN_MOBILE = os.getenv("LOGIN_MOBILE", "8888888888")   # QA test login, no OTP
+STUDENT_PROFILE = os.getenv("STUDENT_PROFILE", "shivesh sr")
+
+# build_check.py points this at results/<run>/ so each run keeps its own evidence.
+REPORTS_DIR = Path(os.getenv("REPORTS_DIR", "").strip() or ROOT / "reports")
 SCREENSHOTS_DIR = REPORTS_DIR / "screenshots"

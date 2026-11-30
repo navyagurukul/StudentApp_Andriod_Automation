@@ -7,11 +7,11 @@ and where it happened) into reports/blank_screens/ so the app team can act on it
 from __future__ import annotations
 
 import datetime
-import shutil
 import subprocess
 from pathlib import Path
 
 from config import settings
+from utils.adb_tools import adb_path
 
 OUT = settings.REPORTS_DIR / "blank_screens"
 
@@ -21,8 +21,7 @@ def _ts() -> str:
 
 
 def _adb(*args) -> str:
-    adb = shutil.which("adb") or "adb"
-    base = [adb]
+    base = [adb_path()]
     if settings.UDID:
         base += ["-s", settings.UDID]
     try:
@@ -52,7 +51,7 @@ def report(where: str, alt=None, reason: str = "") -> Path:
     _adb("exec-out", "screencap", "-p")  # warm up
     try:
         raw = subprocess.run(
-            ([shutil.which("adb") or "adb"] + (["-s", settings.UDID] if settings.UDID else []) +
+            ([adb_path()] + (["-s", settings.UDID] if settings.UDID else []) +
              ["exec-out", "screencap", "-p"]),
             capture_output=True, timeout=30,
         ).stdout

@@ -14,3 +14,8 @@ appium/reports/
 appium/allure-results/
 appium/screenshots/
 appium/appium.log
+
+# Dev-team build check (build_check.py): run output, downloaded adb, packaged kit
+results/
+dist/
+tools/platform-tools/

@@ -58,8 +58,8 @@ def test_video_seeks_and_continues(alt, home):
     fun = FunLearnScreen(alt)
     assert fun.is_loaded(), "Fun Learn did not load"
 
-    player = fun.open_lesson("Off to school")
-    assert player.is_playing(), "video did not start"
+    player, lesson = fun.open_first_video()
+    assert player.is_playing(), f"video did not start for lesson {lesson!r}"
 
     # Don't watch the whole clip: click the video so the timeline hovers, drag it
     # to the end, then click Play. If a Next/Retry popup appears, click Next and
