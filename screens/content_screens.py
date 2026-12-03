@@ -84,6 +84,37 @@ class FunLearnScreen(BaseScreen):
 class VideoPlayer(BaseScreen):
     SLIDER = "Slider"          # By.NAME — the timeline slider (UnityEngine.UI.Slider + SliderDrag)
     CURRENT_TIME = "currentTime"
+    SCREEN = "//ParentCanvas/Video Screen(Clone)"
+    TAP_BUTTON = SCREEN + "/TapBtn"            # full-screen button that shows the controls
+    CONTROLS_SLIDER = SCREEN + "/UI/bg/Slider"  # only active while the controls are shown
+
+    def controls_shown(self) -> bool:
+        try:
+            return bool(self.alt.find_objects(By.PATH, self.CONTROLS_SLIDER))
+        except Exception:
+            return False
+
+    def reveal_controls(self, timeout: float = 4) -> bool:
+        """Show the timeline / Language / Speed bar (it hides itself after ~5 s).
+        A tap at screen coordinates does not open it on build 4.0.2.4; tapping the
+        TapBtn object does. Only tap when hidden, so we never toggle it off."""
+        if self.controls_shown():
+            return True
+        try:
+            button = self.alt.find_object(By.PATH, self.TAP_BUTTON)
+            try:
+                button.tap()
+            except Exception:
+                button.call_component_method("UnityEngine.UI.Button", "onClick.Invoke", "UnityEngine.UI",
+                                             parameters=[])
+        except Exception:
+            return False
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.controls_shown():
+                return True
+            time.sleep(0.3)
+        return False
 
     def is_playing(self, timeout: int = 25) -> bool:
         # The video screen is open when the VideoPlayer object exists; the
@@ -91,25 +122,62 @@ class VideoPlayer(BaseScreen):
         return self.has_name("Video Player", timeout=timeout) or \
             self.has_name("Video Screen(Clone)", timeout=3)
 
-    def seek_to_end(self):
-        """Per QA rule: don't watch the whole video — click the video so the
-        timeline hovers, then drag the timeline slider to the end. Records the
-        slider value reached in `self.last_value` (≈1.0 means the end)."""
-        w, h = self.alt.get_application_screensize()
-        self.alt.tap([w / 2, h / 2])          # reveal the controls / timeline
-        time.sleep(1)
-        slider = self.alt.find_object(By.NAME, self.SLIDER)
-        pos = slider.get_screen_position()
-        # drag the handle from its current spot to the far right end of the track
-        self.alt.swipe([pos[0], pos[1]], [w - 200, pos[1]], duration=1.5)
-        time.sleep(1)
+    def _video(self, prop: str):
         try:
-            self.last_value = float(
-                slider.get_component_property("UnityEngine.UI.Slider", "value", "UnityEngine.UI")
-            )
+            return self.alt.find_object(By.PATH, self.SCREEN + "/Video Player").get_component_property(
+                "UnityEngine.Video.VideoPlayer", prop, "UnityEngine.VideoModule")
         except Exception:
-            self.last_value = 1.0  # slider already gone -> video completed at the end
+            return None
+
+    def _paused(self) -> bool:
+        try:
+            return float(self._video("playbackSpeed")) == 0.0
+        except (TypeError, ValueError):
+            return False
+
+    def _ui_player(self, method: str, *parameters) -> None:
+        """Call a method of the app's UIVideoPlayer (it sits on the Video Screen root)."""
+        self.alt.find_object(By.PATH, self.SCREEN).call_component_method(
+            "UIVideoPlayer", method, "Assembly-CSharp", parameters=list(parameters))
+
+    def slider_value(self):
+        try:
+            slider = self.alt.find_objects(By.PATH, self.CONTROLS_SLIDER, enabled=False)[0]
+            return float(slider.get_component_property("UnityEngine.UI.Slider", "value", "UnityEngine.UI"))
+        except Exception:
+            return None
+
+    def seek_to_end(self, fraction: float = 0.97):
+        """Per QA rule: don't watch the whole video - show the timeline and drag its handle
+        to the end. Records the slider value reached in `self.last_value` (~1.0 = the end).
+
+        The app pauses the video when a drag starts (UIVideoPlayer.OnPointerDown) and seeks +
+        resumes when the finger lifts (SliderDrag.OnPointerUp). AltTester's drag moves the
+        handle but its finger-up never reaches the slider, which leaves the video paused for
+        good - so when that happens the drag is finished with the app's own OnPointerUp."""
+        w, h = self.alt.get_application_screensize()
+        self.reveal_controls()
+        slider = self.alt.find_object(By.PATH, self.CONTROLS_SLIDER)
+        handle = self.alt.find_object(By.PATH, self.CONTROLS_SLIDER + "/Handle Slide Area/Handle")
+        was_paused = self._paused()
+        self.alt.swipe([handle.x, handle.y], [w - 200, slider.y], duration=1.5)
+        time.sleep(1)
+        value = self.slider_value()
+        self.last_value = value if value is not None else 1.0   # slider gone -> video already ended
+        if value is not None and self._paused() and not was_paused:
+            self._ui_player("OnPointerUp", min(value, fraction))
+            time.sleep(1)
+            if self._paused():                                    # still held: press play
+                self._ui_player("ONClickedVideoPause")
         return self
+
+    def resume_if_paused(self) -> bool:
+        """Un-pause a video that was left paused (returns True when it had to)."""
+        if not self._paused():
+            return False
+        self._ui_player("ONClickedVideoPause")
+        time.sleep(1)
+        return True
 
     def play(self):
         """Tap the play/pause button."""

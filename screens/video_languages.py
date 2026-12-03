@@ -46,9 +46,8 @@ class VideoLanguages:
             return None
 
     def _reveal_controls(self) -> None:
-        width, height = self.alt.get_application_screensize()
-        self.alt.tap([width / 2, height / 2])
-        time.sleep(1)
+        from screens.content_screens import VideoPlayer
+        VideoPlayer(self.alt).reveal_controls()
 
     def _position(self):
         """Playback position: the player's time, else the on-screen timer text."""

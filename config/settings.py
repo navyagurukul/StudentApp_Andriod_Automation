@@ -48,8 +48,8 @@ LAUNCH_APP = _bool("LAUNCH_APP", True)
 CLEAR_APP_DATA = _bool("CLEAR_APP_DATA", True)
 # How long to wait for a (re)launched app to reach the relay (it needs ~10-60 s).
 APP_CONNECT_WAIT = int(os.getenv("APP_CONNECT_WAIT", "150"))
-LOGIN_MOBILE = os.getenv("LOGIN_MOBILE", "8888888888")   # QA test login, no OTP
-STUDENT_PROFILE = os.getenv("STUDENT_PROFILE", "shivesh sr")
+LOGIN_MOBILE = os.getenv("LOGIN_MOBILE", "9000000001")   # QA test login, no OTP
+STUDENT_PROFILE = os.getenv("STUDENT_PROFILE", "QA Automation")  # name shown in the Welcome Back popup
 
 # build_check.py points this at results/<run>/ so each run keeps its own evidence.
 REPORTS_DIR = Path(os.getenv("REPORTS_DIR", "").strip() or ROOT / "reports")

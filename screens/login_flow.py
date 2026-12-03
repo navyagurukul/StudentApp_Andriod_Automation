@@ -26,8 +26,21 @@ def _visible_text(alt, text: str) -> bool:
 
 
 def _allow_permissions(alt, where: str) -> None:
-    for question in allow_permission_prompts(max_prompts=3, wait_s=1.0):
+    for question in allow_permission_prompts(max_prompts=3, wait_s=0.3):
         popup_tracker.record_permission(alt, where, question)
+
+
+def _wait_gone(alt, text: str, max_s: float) -> None:
+    """Carry on as soon as the screen has moved on, instead of always waiting the full time."""
+    end = time.time() + max_s
+    time.sleep(1)
+    while time.time() < end:
+        try:
+            if not _visible_text(alt, text):
+                return
+        except Exception:
+            pass
+        time.sleep(0.5)
 
 
 def choose_profile(alt, profile: str) -> None:
@@ -38,7 +51,7 @@ def choose_profile(alt, profile: str) -> None:
         print(f"[login] profile {profile!r} not listed; keeping the default selection")
     time.sleep(1)
     screen.tap_text("NEXT")
-    time.sleep(4)
+    _wait_gone(alt, SELECT_PROFILE, 4)
 
 
 def login_to_home(alt, mobile: str | None = None, profile: str | None = None, max_steps: int = 12):
@@ -58,15 +71,15 @@ def login_to_home(alt, mobile: str | None = None, profile: str | None = None, ma
         if _visible_text(alt, "Enter your mobile number"):
             LoginScreen(alt).enter_mobile(mobile).tap_confirm()
             print(f"[login] entered {mobile}")
-            time.sleep(6)
+            _wait_gone(alt, "Enter your mobile number", 6)
         elif _visible_text(alt, SELECT_PROFILE):
             choose_profile(alt, profile)
         elif _visible_text(alt, SELECT_AVATAR):
             screen.tap_text("Save")
-            time.sleep(8)
+            _wait_gone(alt, SELECT_AVATAR, 8)
         elif _visible_text(alt, "Skip"):
             screen.tap_text("Skip")
-            time.sleep(8)
+            _wait_gone(alt, "Skip", 8)
         else:
             time.sleep(4)  # loading / downloading theme
     assert home.is_loaded(), "login did not reach the Home hub"

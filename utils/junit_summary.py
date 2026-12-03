@@ -8,7 +8,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-AREAS = ["Connectivity", "Login", "Home", "Stories", "Word Fun", "Quiz", "Videos", "Fun Learn"]
+AREAS = ["Connectivity", "Home", "Stories", "Word Fun", "Fun Learn", "Tests", "Parent screen", "Login"]
 
 
 def classify(classname: str, name: str) -> str:
@@ -22,16 +22,16 @@ def classify(classname: str, name: str) -> str:
         return "Home"
     if "test_funlearn" in c:
         return "Fun Learn"
+    if "test_stories" in c:
+        return "Stories"
+    if "test_wordfun" in c:
+        return "Word Fun"
+    if "test_tests_section" in c:
+        return "Tests"
+    if "test_parent" in c:
+        return "Parent screen"
     if "test_content" in c:
-        # check video before quiz - every test name contains "test_"
-        if "video" in n:
-            return "Videos"
-        if "stories" in n:
-            return "Stories"
-        if "wordfun" in n or "word_fun" in n:
-            return "Word Fun"
-        if "quiz" in n:
-            return "Quiz"
+        return "Home"       # the four section buttons open from Home
     return "Connectivity"
 
 

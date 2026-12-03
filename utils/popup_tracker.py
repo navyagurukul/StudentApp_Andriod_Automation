@@ -66,6 +66,11 @@ def record_permission(alt, where: str, question: str) -> None:
     _record("Permission", alt, where, question=question, action="Allow")
 
 
+def record_simple(kind: str, alt, where: str, **details) -> None:
+    """Log any other popup the suite answered (kind is the heading in the summary)."""
+    _record(kind, alt, where, **details)
+
+
 def _visible(alt, text: str):
     found = alt.find_objects_which_contain(By.TEXT, text)
     for obj in found:
@@ -163,7 +168,7 @@ def write_summary() -> str:
     lines = ["# Popups seen during the run", ""]
     if not events:
         lines.append("No popups appeared.")
-    for kind in ("Permission", "Welcome Back", "Assessment"):
+    for kind in ("Permission", "Welcome Back", "Assessment", "Submit answers", "Trophy start"):
         mine = [e for e in events if e["popup"] == kind]
         if not mine:
             continue
@@ -182,6 +187,10 @@ def write_summary() -> str:
             elif kind == "Welcome Back":
                 info = (f"shown **{e.get('shown_name')}**; dropdown {e.get('name_count')} name(s): "
                         f"{', '.join(e.get('dropdown_names', []))}")
+            elif kind == "Trophy start":
+                info = f"\"Win a trophy !\" → tapped **{e.get('action')}**"
+            elif kind == "Submit answers":
+                info = f"\"Do you want to submit your answers ?\" → tapped **{e.get('action')}**"
             else:
                 info = f"\"{e.get('message')}\" → tapped **{e.get('action')}**"
             lines.append(f"- {e['time']} · {e['scene']} / {e['where']} · `{e['test']}` · {info}")

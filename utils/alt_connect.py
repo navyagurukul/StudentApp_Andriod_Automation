@@ -124,6 +124,22 @@ def allow_permission_prompts(max_prompts: int = 6, wait_s: float = 2.0) -> list[
     )
     for _ in range(max_prompts):
         time.sleep(wait_s)
+        # Quick look first: reading the whole screen takes seconds, the focused window
+        # does not. Only read the screen when a permission prompt is the window in front.
+        # Right after allowing one prompt the next one takes a moment to appear: keep
+        # looking for a few seconds before deciding there is none.
+        look_until = time.time() + (4.0 if allowed else 0.0)
+        while True:
+            try:
+                focus = _adb("shell", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'",
+                             timeout=10).stdout
+            except Exception:
+                focus = ""
+            if not focus.strip() or "permissioncontroller" in focus or time.time() >= look_until:
+                break
+            time.sleep(0.4)
+        if focus.strip() and "permissioncontroller" not in focus:
+            break
         _adb("shell", "uiautomator", "dump", "/sdcard/qa_ui.xml")
         xml = _adb("shell", "cat", "/sdcard/qa_ui.xml").stdout
         if "com.android.permissioncontroller" not in xml:
@@ -158,18 +174,26 @@ def wait_for_driver(app_name: str | None = None, wait_s: int | None = None) -> A
     while time.time() < deadline:
         # Android permission dialogs pause the Unity app, so it can't reach the relay
         # until they are answered — they can appear several seconds after launch.
-        launch_permissions.extend(allow_permission_prompts(max_prompts=3, wait_s=0.5))
+        allowed = allow_permission_prompts(max_prompts=3, wait_s=0.5)
+        launch_permissions.extend(allowed)
+        if allowed:
+            # the next prompt (record audio -> notifications) follows a moment later:
+            # look again straight away instead of spending a connect attempt first
+            time.sleep(1)
+            continue
         try:
+            # Short attempts: a long one would leave a permission prompt sitting on
+            # screen (the app is paused behind it) until the attempt timed out.
             return AltDriver(
                 host=settings.ALT_HOST,
                 port=settings.ALT_PORT,
                 app_name=app_name or settings.ALT_APP_NAME,
-                timeout=20,
+                timeout=5,          # connect timeout only; commands keep their own timeout
                 enable_logging=False,
             )
         except Exception as exc:  # app not connected yet -> relay drops the handshake
             last_exc = exc
-            time.sleep(3)
+            time.sleep(1)
     raise ConnectionError(f"app did not connect within {wait_s or settings.APP_CONNECT_WAIT}s: {last_exc}")
 
 
@@ -181,6 +205,34 @@ def setup_reverse() -> None:
         print(f"[alt_connect] adb reverse failed (continuing): {exc}")
 
 
+_keeper_started = False
+
+
+def keep_reverse_alive(every_s: float = 5.0) -> None:
+    """The phone drops off USB now and then, and `adb reverse` goes with it: the app then
+    cannot reach the relay and every command just waits. This background thread puts the
+    tunnel back whenever it is missing, so a run carries on by itself."""
+    global _keeper_started
+    if _keeper_started or not settings.REVERSE_FORWARD:
+        return
+    _keeper_started = True
+    import threading
+    wanted = f"tcp:{settings.ALT_PORT}"
+
+    def watch() -> None:
+        while True:
+            time.sleep(every_s)
+            try:
+                listed = _adb("reverse", "--list", timeout=15)
+                if listed.returncode == 0 and wanted not in listed.stdout:
+                    _adb("reverse", wanted, wanted, timeout=15)
+                    print(f"\n[alt_connect] USB tunnel to the phone was gone - restored ({wanted})")
+            except Exception:
+                pass                      # device momentarily offline: try again next round
+
+    threading.Thread(target=watch, name="adb-reverse-keeper", daemon=True).start()
+
+
 def launch_app() -> None:
     try:
         _adb("shell", "monkey", "-p", settings.APP_PACKAGE,
@@ -189,11 +241,47 @@ def launch_app() -> None:
         print(f"[alt_connect] launch failed (continuing): {exc}")
 
 
+def app_in_front() -> bool:
+    """True while the Student app is the app on screen (False: closed, crashed or sent
+    to the background). Unknown (adb hiccup) counts as True."""
+    try:
+        out = _adb("shell", "dumpsys", "activity", "activities", timeout=20).stdout
+    except Exception:
+        return True
+    lines = [l for l in out.splitlines() if "topResumedActivity" in l or "mResumedActivity" in l]
+    return not lines or any(settings.APP_PACKAGE in l for l in lines)
+
+
+def restart_app(alt: AltDriver, wait_s: int | None = None) -> bool:
+    """Close and reopen the app (login is kept). The relay pairs the reopened app with the
+    same driver, so the session carries on. Returns True once the app answers again."""
+    print("[alt_connect] restarting the app")
+    _adb("shell", "am", "force-stop", settings.APP_PACKAGE)
+    time.sleep(2)
+    launch_app()
+    deadline = time.time() + (wait_s or settings.APP_CONNECT_WAIT)
+    previous = alt.get_command_response_timeout()
+    alt.set_command_response_timeout(15)
+    try:
+        while time.time() < deadline:
+            allow_permission_prompts(max_prompts=2, wait_s=0.5)
+            try:
+                alt.get_current_scene()
+                time.sleep(5)                    # let the first screen settle
+                return True
+            except Exception:
+                time.sleep(2)
+    finally:
+        alt.set_command_response_timeout(previous)
+    return False
+
+
 def open_driver(app_name: str | None = None) -> AltDriver:
     """Connect and return an AltDriver. Raises a clear error if no AltServer is up."""
     ensure_relay()
     if settings.REVERSE_FORWARD:
         setup_reverse()
+        keep_reverse_alive()
     if settings.CLEAR_APP_DATA:
         clear_app_data()
     if settings.LAUNCH_APP or settings.CLEAR_APP_DATA:

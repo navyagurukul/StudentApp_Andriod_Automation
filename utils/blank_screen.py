@@ -25,7 +25,8 @@ def _adb(*args) -> str:
     if settings.UDID:
         base += ["-s", settings.UDID]
     try:
-        out = subprocess.run(base + list(args), capture_output=True, text=True, timeout=30)
+        out = subprocess.run(base + list(args), capture_output=True, text=True, timeout=30,
+                             encoding="utf-8", errors="replace")
         return (out.stdout or "") + (out.stderr or "")
     except Exception as exc:
         return f"(adb failed: {exc})"

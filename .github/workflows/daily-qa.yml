@@ -2,8 +2,7 @@ name: Student App QA (AltTester)
 
 on:
   schedule:
-    # 04:45 UTC = 10:15 IST, daily - staggered 15 min after daily-appium.yml,
-    # which shares the "student-app-device" concurrency group.
+    # 04:45 UTC = 10:15 IST, daily.
     - cron: "45 4 * * *"
 
   workflow_dispatch:

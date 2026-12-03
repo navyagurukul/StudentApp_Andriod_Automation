@@ -15,15 +15,35 @@ from utils.alt_connect import open_driver, close_driver
 settings.SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
+# Run order: connect, Home, then the four sections one after another, the Parent screen,
+# and the login-SCREEN tests last (they clear the app again to see a fresh login screen).
+RUN_ORDER = ["test_connectivity", "test_home", "test_content", "test_stories", "test_wordfun",
+             "test_funlearn", "test_tests_section", "test_parent_screen", "test_login"]
+
+
+def pytest_addoption(parser):
+    group = parser.getgroup("student app")
+    group.addoption("--lessons", type=int, default=3,
+                    help="lessons to play in each of Stories / Word Fun / Fun Learn (default 3)")
+    group.addoption("--all-lessons", action="store_true", default=False,
+                    help="the full pass: every lesson of every section, plus the ten-attempt rule")
+    group.addoption("--ten-attempts", action="store_true", default=False,
+                    help="also replay one Stories lesson until stars stop being given (ten-attempt rule)")
+
+
 def pytest_collection_modifyitems(session, config, items):
-    """Session setup logs in first, so the login-SCREEN tests run last: they clear the
-    app again (tests/test_login.py) to see a fresh login screen."""
-    items.sort(key=lambda item: 1 if "test_login" in item.nodeid else 0)
+    def position(item):
+        for index, name in enumerate(RUN_ORDER):
+            if f"{name}.py" in item.nodeid:
+                return index
+        return RUN_ORDER.index("test_login") - 1      # anything new runs before the login tests
+    items.sort(key=position)
 
 
 def pytest_sessionstart(session):
-    from utils import popup_tracker
+    from utils import app_issues, popup_tracker
     popup_tracker.reset()
+    app_issues.reset()
 
 
 def pytest_terminal_summary(terminalreporter):
@@ -31,6 +51,12 @@ def pytest_terminal_summary(terminalreporter):
     from utils import popup_tracker
     terminalreporter.write_sep("-", "popups")
     terminalreporter.write_line(popup_tracker.write_summary())
+    from utils import app_issues
+    terminalreporter.write_sep("-", "app issues")
+    terminalreporter.write_line(app_issues.summary())
+    from utils import clear_view
+    terminalreporter.write_line(f"Overlays closed: AltTester green popup x{clear_view.closed['green_popup']}, "
+                                f"development log console x{clear_view.closed['log_console']}")
 
 
 @pytest.fixture(scope="session")
@@ -43,16 +69,31 @@ def alt():
     from utils import alt_connect, popup_tracker
     for question in alt_connect.launch_permissions:
         popup_tracker.record_permission(None, "App launch", question)
+    from utils import clear_view
+    clear_view.clear_view(driver)          # green AltTester popup + development log console
     # Run order (user rule): permissions allowed -> log in with the mobile number
     # -> popup rules -> tests. login_to_home applies the popup rules on the way.
     if settings.CLEAR_APP_DATA:
         from screens.login_flow import login_to_home
         login_to_home(driver)
         print(f"\n[setup] logged in with {settings.LOGIN_MOBILE} as {settings.STUDENT_PROFILE!r}; Home reached")
+    clear_view.clear_view(driver)
     try:
         yield driver
     finally:
         close_driver(driver)
+
+
+@pytest.fixture(autouse=True)
+def _clear_view(request):
+    """Before every test: close the green popup / log console if they came back."""
+    if "alt" in request.fixturenames:
+        from utils import clear_view
+        try:
+            clear_view.clear_view(request.getfixturevalue("alt"))
+        except Exception as exc:  # pragma: no cover - never block a test on this
+            print(f"[clear view] skipped: {type(exc).__name__}")
+    yield
 
 
 @pytest.hookimpl(hookwrapper=True, tryfirst=True)
