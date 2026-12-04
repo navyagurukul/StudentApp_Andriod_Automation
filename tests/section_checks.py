@@ -25,7 +25,7 @@ ALL_LESSONS = 500
 
 
 def lesson_count(config, env_name: str) -> int:
-    """How many lessons to play: <SECTION>_LESSONS env, else --all-lessons, else --lessons (default 3)."""
+    """How many lessons to play: <SECTION>_LESSONS env, else --all-lessons, else --lessons (default 6)."""
     from_env = os.getenv(env_name, "").strip()
     if from_env:
         return ALL_LESSONS if from_env.lower() == "all" else int(from_env)

@@ -23,8 +23,8 @@ RUN_ORDER = ["test_connectivity", "test_home", "test_content", "test_stories", "
 
 def pytest_addoption(parser):
     group = parser.getgroup("student app")
-    group.addoption("--lessons", type=int, default=3,
-                    help="lessons to play in each of Stories / Word Fun / Fun Learn (default 3)")
+    group.addoption("--lessons", type=int, default=6,
+                    help="lessons to play in each of Stories / Word Fun / Fun Learn (default 6)")
     group.addoption("--all-lessons", action="store_true", default=False,
                     help="the full pass: every lesson of every section, plus the ten-attempt rule")
     group.addoption("--ten-attempts", action="store_true", default=False,

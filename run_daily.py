@@ -104,6 +104,8 @@ def blocked_reason() -> str:
 
 def main():
     args = sys.argv[1:] or []
+    import time
+    run_started = time.time()
     run_pytest(args)
     records = parse_junit(JUNIT)
 
@@ -137,6 +139,13 @@ def main():
         "",
     ]
     lines += [area_line(a, records) for a in AREAS]
+    try:                                   # per-section details: what was checked, what passed
+        from utils.section_details import build as section_details
+        details = section_details(records, REPORTS, run_started)
+        if details:
+            lines.append(details)
+    except Exception as exc:               # never lose the summary because of the details
+        lines.append(f"_(details unavailable: {type(exc).__name__}: {exc})_")
     post_slack("\n".join(lines))
     sys.exit(1 if failed else 0)
 

@@ -124,6 +124,9 @@ class TopicsFlow(FunLearnFlow):
 
 
 class StoriesFlow(TopicsFlow):
+    # Stories keeps the original behaviour: screen taps, and Next tapped on the next-lesson screen.
+    PRESS_BY_ONCLICK = False
+    TAP_AUTOMOVE_NEXT = True
     AREA = "Stories"
     REPORT_MD = "stories_report.md"
     REPORT_JSON = "stories_report.json"

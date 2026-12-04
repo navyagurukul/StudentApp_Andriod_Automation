@@ -80,9 +80,12 @@ class LessonResult:
 
 
 class FunLearnFlow:
-    # Word Fun only (2026-12-03) switches these; Fun Learn and Stories keep the original behaviour.
-    PRESS_BY_ONCLICK = False     # True: navigation buttons fire their own onClick instead of a screen tap
-    TAP_AUTOMOVE_NEXT = True     # False: never tap Next on the next-lesson screen, wait for it to move on
+    # Fun Learn and Word Fun (user rules 2026-12-03/04): navigation buttons fire their own onClick
+    # (no screen taps), and Next on the next-lesson screen is never tapped - it moves on by itself
+    # after 5 s, and a tap during that makes the app open the following trophy twice.
+    # Stories keeps the original behaviour (StoriesFlow overrides these).
+    PRESS_BY_ONCLICK = True      # True: navigation buttons fire their own onClick instead of a screen tap
+    TAP_AUTOMOVE_NEXT = False    # False: never tap Next on the next-lesson screen, wait for it to move on
     # Stories / Word Fun reuse this flow (screens/topics_flow.py) and override these.
     AREA = "Fun Learn"
     REPORT_MD = REPORT_MD
@@ -425,7 +428,7 @@ class FunLearnFlow:
             if lesson.ended == "next lesson opened":       # the app already moved on by itself
                 pass
             elif lesson.ended == "next lesson offered" and self.TAP_AUTOMOVE_NEXT:
-                # Original behaviour (Fun Learn, Stories). Word Fun switches it off: TAP_AUTOMOVE_NEXT = False.
+                # Original behaviour, kept for Stories (TAP_AUTOMOVE_NEXT = True there).
                 # continue with the app's Next button.
                 nxt = first(self.alt, AUTOMOVE + "/NextButton")
                 assert nxt is not None, "AutoMove screen has no NextButton"
